@@ -1611,6 +1611,15 @@ const std::vector<std::string>& Feature::searchElementCache(
 TopLoc_Location Feature::getLocation() const
 {
     Base::Placement pl = this->Placement.getValue();
+    const Base::Vector3d& pos = pl.getPosition();
+    if (pos.x == 0.0 && pos.y == 0.0 && pos.z == 0.0 && pl.getRotation().isIdentity()) {
+        // Return the empty location rather than one built from an identity transform.
+        // TopLoc_Location(gp_Trsf) always allocates a datum and the result does not report
+        // IsIdentity(), so composing it onto a shape -- which is what features do with
+        // getLocation() on every recompute -- makes the location chain of every sub-shape
+        // one link longer for nothing, and the chains grow along a feature history.
+        return {};
+    }
     Base::Rotation rot(pl.getRotation());
     Base::Vector3d axis;
     double angle;
