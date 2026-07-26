@@ -236,4 +236,61 @@ TEST(Rotation, TestFromNormalVectorNearNegativeZ)
         ASSERT_LT((rot.multVec(unitZ) - normal).Length(), 1.0e-12);
     }
 }
+// The axis and angle are recovered from the quaternion in evaluateVector(). Deriving the angle
+// from acos(w) loses about half of the significant digits as |w| approaches 1, and once w rounds
+// to exactly 1.0 -- which happens for every rotation below roughly 3e-8 rad -- the axis was
+// thrown away altogether and replaced by +Z with an angle of zero.
+TEST(Rotation, TestAxisAngleRoundTripForSmallAngles)
+{
+    UnitVectorSource src(0xFEED'FACE'0000'0001ULL);
+
+    for (int decade = 0; decade <= 12; ++decade) {
+        const double expectedAngle = 3.0 * std::pow(10.0, -decade);
+
+        double worstAngle = 0.0;
+        double worstAxis = 0.0;
+        for (int i = 0; i < 2000; ++i) {
+            const Base::Vector3d expectedAxis = src.unitVector();
+
+            const double half = expectedAngle / 2.0;
+            Base::Rotation rot(
+                expectedAxis.x * std::sin(half),
+                expectedAxis.y * std::sin(half),
+                expectedAxis.z * std::sin(half),
+                std::cos(half)
+            );
+
+            Base::Vector3d axis;
+            double angle {};
+            rot.getValue(axis, angle);
+
+            worstAngle = std::max(worstAngle, std::fabs(angle - expectedAngle) / expectedAngle);
+            worstAxis = std::max(worstAxis, (axis - expectedAxis).Length());
+        }
+
+        EXPECT_LT(worstAngle, 1.0e-9) << "angle is wrong for a rotation of " << expectedAngle;
+        EXPECT_LT(worstAxis, 1.0e-9) << "axis is wrong for a rotation of " << expectedAngle;
+    }
+}
+
+TEST(Rotation, TestAxisAngleRoundTripOverTheWholeRange)
+{
+    UnitVectorSource src(0xFEED'FACE'0000'0002ULL);
+
+    for (int i = 0; i < 20000; ++i) {
+        const Base::Vector3d expectedAxis = src.unitVector();
+        // (0, 2*pi)
+        const double expectedAngle = (src.uniform() + 1.0) * std::numbers::pi;
+
+        Base::Rotation rot(expectedAxis, expectedAngle);
+        Base::Rotation viaQuat(rot.getValue());
+
+        Base::Vector3d axis;
+        double angle {};
+        viaQuat.getValue(axis, angle);
+
+        ASSERT_NEAR(angle, expectedAngle, 1.0e-9);
+        ASSERT_LT((axis - expectedAxis).Length(), 1.0e-9);
+    }
+}
 // NOLINTEND(cppcoreguidelines-avoid-magic-numbers,readability-magic-numbers)
