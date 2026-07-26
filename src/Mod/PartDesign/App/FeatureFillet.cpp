@@ -133,6 +133,20 @@ App::DocumentObjectExecReturn* Fillet::execute()
                 Precision::Confusion(),
                 TopAbs_SHAPE
             );
+
+            // Widening the tolerances only helps when the result is merely imprecise. It does
+            // nothing for a radius the geometry cannot take, where the fillet surfaces run into
+            // each other: BRepFilletAPI_MakeFillet still reports IsDone() and still hands back a
+            // shape, but that shape is self-intersecting and its shell is not closed. Without
+            // looking again the feature would store it and report success, and every later
+            // feature, mesh and export would inherit the broken solid.
+            if (!BRepAlgo::IsValid(aLarg, shape.getShape(), Standard_False, Standard_False)) {
+                return new App::DocumentObjectExecReturn(QT_TRANSLATE_NOOP(
+                    "Exception",
+                    "Resulting shape is invalid. The radius is probably too large for the "
+                    "selected edges."
+                ));
+            }
         }
 
         // store shape before refinement
