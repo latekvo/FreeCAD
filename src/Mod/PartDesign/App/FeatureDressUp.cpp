@@ -242,13 +242,20 @@ std::vector<TopoShape> DressUp::getFaces(const TopoShape& shape)
     std::vector<TopoShape> ret;
     const auto& vals = Base.getSubValues();
     const auto& subs = Base.getShadowSubs();
-    size_t i = 0;
-    for (auto& val : vals) {
+    for (size_t i = 0; i < vals.size(); ++i) {
+        const auto& val = vals[i];
         if (!boost::starts_with(val, "Face")) {
             continue;
         }
-        auto& sub = subs[i++];
-        auto& ref = sub.newName.size() ? sub.newName : val;
+        // getShadowSubs() runs parallel to getSubValues(), so the index has to follow the
+        // position within that list. Advancing it only for entries starting with "Face" made
+        // every face behind a non-face entry pick up somebody else's shadow reference, which
+        // then resolved to an edge or a wire and got silently dropped.
+        if (i >= subs.size()) {
+            break;
+        }
+        const auto& sub = subs[i];
+        const auto& ref = sub.newName.size() ? sub.newName : val;
         TopoShape subshape;
         try {
             subshape = shape.getSubTopoShape(ref.c_str());
