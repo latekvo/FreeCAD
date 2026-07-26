@@ -282,32 +282,42 @@ void Rotation::setValue(const Vector3d& rotateFrom, const Vector3d& rotateTo)
     Vector3d v(rotateTo);
     v.Normalize();
 
-    // The vector from x to is the rotation axis because it's the normal of the plane defined by
-    // (0,u,v)
+    // The cross product of u and v is the rotation axis because it's the normal of the plane
+    // defined by (0,u,v).
+    //
+    // Note that u%(v-u) and u%(v+u) are both algebraically identical to u%v (because u%u == 0),
+    // but they are far better conditioned: when u and v are nearly parallel the subtractions
+    // inside u%v cancel catastrophically and the axis direction degenerates into rounding noise.
+    // Forming the difference (or, for nearly opposite vectors, the sum) first makes that
+    // cancellation exact -- v-u resp. v+u is computed without error by Sterbenz' lemma -- so the
+    // axis keeps its full relative accuracy.
     const double dot = u * v;
-    Vector3d w = u % v;
+    Vector3d w = (dot >= 0.0) ? (u % (v - u)) : (u % (v + u));
     const double wlen = w.Length();
 
-    if (wlen == 0.0) {  // Parallel vectors
-        // Check if they are pointing in the same direction.
-        if (dot > 0.0) {
-            this->setValue(0.0, 0.0, 0.0, 1.0);
-        }
-        else {
-            // We can use any axis perpendicular to u (and v)
-            Vector3d t = u % Vector3d(1.0, 0.0, 0.0);
-            if (t.Length() < Base::Vector3d::epsilon()) {
-                t = u % Vector3d(0.0, 1.0, 0.0);
-            }
-            this->setValue(t.x, t.y, t.z, 0.0);
-        }
-    }
-    else {  // Vectors are not parallel
+    if (wlen > 0.0) {  // Vectors are not parallel
         // Note: A quaternion is not well-defined by specifying a point and its transformed point.
         // Every quaternion with a rotation axis having the same angle to the vectors of both points
         // is okay.
-        double angle = acos(dot);
-        this->setValue(w, angle);
+        //
+        // atan2(|u%v|, u*v) is used instead of acos(u*v) because acos loses roughly half of the
+        // significant digits as |dot| approaches 1, and because rounding can push dot marginally
+        // outside [-1,1], in which case acos() returns NaN and poisons the whole quaternion.
+        this->setValue(w, atan2(wlen, dot));
+    }
+    else if (dot > 0.0 || u.IsNull() || v.IsNull()) {
+        // Either the vectors are parallel and point the same way, or one of them has no
+        // direction at all. Both mean there is nothing to rotate. Note that the identity is also
+        // the right answer for a null input, which used to yield the all-zero quaternion -- not a
+        // rotation at all, and it zeroed every vector it was applied to.
+        this->setValue(0.0, 0.0, 0.0, 1.0);
+    }
+    else {  // Antiparallel vectors: we can use any axis perpendicular to u (and v)
+        Vector3d t = u % Vector3d(1.0, 0.0, 0.0);
+        if (t.Length() < Base::Vector3d::epsilon()) {
+            t = u % Vector3d(0.0, 1.0, 0.0);
+        }
+        this->setValue(t.x, t.y, t.z, 0.0);
     }
 }
 
