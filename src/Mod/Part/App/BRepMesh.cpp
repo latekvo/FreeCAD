@@ -90,6 +90,7 @@ public:
         }
 
         redirectPointIndex();
+        removeDegeneratedFacets();
         auto degreeMap = getPointDegrees();
         decrementPointIndex(degreeMap);
         removeUnusedPoints(degreeMap);
@@ -179,6 +180,20 @@ private:
             face.I2 = int(mapPointIndex[face.I2]);
             face.I3 = int(mapPointIndex[face.I3]);
         }
+    }
+
+    void removeDegeneratedFacets()
+    {
+        // Welding two corners of a triangle onto the same point turns that triangle into a
+        // zero-area sliver with a repeated index. That happens routinely wherever the
+        // tessellation gets very fine -- fillet run-outs, cone apexes, narrow sliver triangles --
+        // and such facets have no business being handed out: they have no normal, they break
+        // mesh algorithms downstream and they are exactly what the equivalent guard in
+        // BRepMesh::getFacesFromDomains() keeps out of the un-merged mesh.
+        auto degenerated = [](const Facet& facet) {
+            return facet.I1 == facet.I2 || facet.I2 == facet.I3 || facet.I3 == facet.I1;
+        };
+        faces.erase(std::remove_if(faces.begin(), faces.end(), degenerated), faces.end());
     }
 
     std::vector<std::size_t> getPointDegrees() const
