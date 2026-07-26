@@ -517,16 +517,25 @@ bool MeshFixDegeneratedFacets::Fixup()
 {
     MeshTopoAlgorithm cTopAlg(_rclMesh);
 
+    // Removing a facet erases it from the array, so every following facet slides down by one and
+    // the slot that was just processed now holds the next candidate. It therefore has to be
+    // visited again instead of being skipped.
+    //
+    // This used to be expressed as it.Set(uId - 1) followed by the loop's it.Next(). FacetIndex is
+    // unsigned, so removing the facet at index 0 wrapped that around to FACET_INDEX_MAX, which
+    // Set() rejects by parking the iterator at end() -- silently abandoning the repair of the
+    // whole rest of the mesh while still reporting success.
     MeshFacetIterator it(_rclMesh);
-    for (it.Init(); it.More(); it.Next()) {
+    FacetIndex index = 0;
+    while (it.Set(index)) {
         if (it->IsDegenerated(fEpsilon)) {
-            FacetIndex uId = it.Position();
-            bool removed = cTopAlg.RemoveDegeneratedFacet(uId);
-            if (removed) {
-                // due to a modification of the array the iterator became invalid
-                it.Set(uId - 1);
+            const unsigned long before = _rclMesh.CountFacets();
+            cTopAlg.RemoveDegeneratedFacet(index);
+            if (_rclMesh.CountFacets() < before) {
+                continue;
             }
         }
+        ++index;
     }
 
     return true;
@@ -1202,16 +1211,19 @@ bool MeshFixCorruptedFacets::Fixup()
 {
     MeshTopoAlgorithm cTopAlg(_rclMesh);
 
+    // See MeshFixDegeneratedFacets::Fixup() -- rewinding with it.Set(uId - 1) wrapped around for
+    // the facet at index 0 and abandoned the rest of the mesh.
     MeshFacetIterator it(_rclMesh);
-    for (it.Init(); it.More(); it.Next()) {
+    FacetIndex index = 0;
+    while (it.Set(index)) {
         if (it.GetReference().IsDegenerated()) {
-            unsigned long uId = it.Position();
-            bool removed = cTopAlg.RemoveCorruptedFacet(uId);
-            if (removed) {
-                // due to a modification of the array the iterator became invalid
-                it.Set(uId - 1);
+            const unsigned long before = _rclMesh.CountFacets();
+            cTopAlg.RemoveCorruptedFacet(index);
+            if (_rclMesh.CountFacets() < before) {
+                continue;
             }
         }
+        ++index;
     }
 
     return true;
