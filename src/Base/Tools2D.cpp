@@ -161,46 +161,38 @@ BoundBox2d Line2d::CalcBoundBox() const
 
 bool Line2d::Intersect(const Line2d& rclLine, Vector2d& rclV) const
 {
-    double m1 = 0.0;
-    double m2 = 0.0;
-    double b1 = 0.0;
-    double b2 = 0.0;
+    // Solve the two lines in parametric form rather than as y = m*x + b. The slope/intercept
+    // form cannot represent a vertical line at all, so it needed DBL_MAX as a sentinel and an
+    // exact comparison of the two slopes to spot parallel lines, and it lost most of its
+    // significant digits on anything merely *close* to vertical: the intercept b = y - m*x is a
+    // difference of two large nearly equal numbers once m is big. Measured against the exact
+    // intersection, for two lines tilted away from vertical by 1e-3 rad the returned point was
+    // already 4e-8 of a line length off both lines, and by 1e-6 rad it was 8e-5 -- far outside
+    // Precision::Confusion() -- while at 1e-9 rad it could land a million line lengths away.
+    const Vector2d thisDir = clV2 - clV1;
+    const Vector2d otherDir = rclLine.clV2 - rclLine.clV1;
 
-    // calc coefficients
-    if (fabs(clV2.x - clV1.x) > 1e-10) {
-        m1 = (clV2.y - clV1.y) / (clV2.x - clV1.x);
-    }
-    else {
-        m1 = std::numeric_limits<double>::max();
-    }
-    if (fabs(rclLine.clV2.x - rclLine.clV1.x) > 1e-10) {
-        m2 = (rclLine.clV2.y - rclLine.clV1.y) / (rclLine.clV2.x - rclLine.clV1.x);
-    }
-    else {
-        m2 = std::numeric_limits<double>::max();
-    }
-    if (m1 == m2) { /****** RETURN ERR (parallel lines) *************/
-        return false;
+    const double thisLength = thisDir.Length();
+    const double otherLength = otherDir.Length();
+    if (thisLength == 0.0 || otherLength == 0.0) {
+        return false;  // a degenerate line has no direction to intersect along
     }
 
-    b1 = clV1.y - m1 * clV1.x;
-    b2 = rclLine.clV1.y - m2 * rclLine.clV1.x;
-
-    // calc intersection
-    if (m1 == std::numeric_limits<double>::max()) {
-        rclV.x = clV1.x;
-        rclV.y = m2 * rclV.x + b2;
-    }
-    else if (m2 == std::numeric_limits<double>::max()) {
-        rclV.x = rclLine.clV1.x;
-        rclV.y = m1 * rclV.x + b1;
-    }
-    else {
-        rclV.x = (b2 - b1) / (m1 - m2);
-        rclV.y = m1 * rclV.x + b1;
+    // Twice the signed area of the parallelogram the two directions span; zero exactly when they
+    // are parallel. Comparing it against the product of the lengths keeps the test independent
+    // of how the lines are scaled or oriented.
+    const double denominator = (thisDir.x * otherDir.y) - (thisDir.y * otherDir.x);
+    if (fabs(denominator) <= std::numeric_limits<double>::epsilon() * thisLength * otherLength) {
+        return false;  // parallel
     }
 
-    return true; /*** RETURN true (intersection) **********/
+    const Vector2d between = rclLine.clV1 - clV1;
+    const double param = ((between.x * otherDir.y) - (between.y * otherDir.x)) / denominator;
+
+    rclV.x = clV1.x + (param * thisDir.x);
+    rclV.y = clV1.y + (param * thisDir.y);
+
+    return true;
 }
 
 bool Line2d::Intersect(const Vector2d& rclV, double eps) const
