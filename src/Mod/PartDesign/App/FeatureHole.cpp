@@ -2124,7 +2124,13 @@ void Hole::rotateToNormal(const gp_Dir& helixAxis, const gp_Dir& normalAxis, Top
             return false;
         }
 
-        angle = acos(dir1 * dir2);
+        // Do not use acos() on the dot product: gp_Dir is only unit length up to rounding, so
+        // dir1 * dir2 regularly comes out marginally above 1 for the nearly parallel axes this is
+        // called with, and acos() then returns NaN. The NaN goes straight into
+        // gp_Trsf::SetRotation() below and the thread helix ends up with a NaN placement. atan2 of
+        // the cross and dot products has no domain restriction and keeps full accuracy near both
+        // 0 and pi, where acos() loses half of its significant digits.
+        angle = atan2(gp_Vec(dir1.XYZ()).Crossed(gp_Vec(dir2.XYZ())).Magnitude(), dir1 * dir2);
         if (dir1.IsOpposite(dir2, Precision::Angular())) {
             // Create a vector that is not parallel to dir1
             gp_XYZ xyz(dir1.XYZ());
