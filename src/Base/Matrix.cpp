@@ -23,6 +23,7 @@
  ***************************************************************************/
 
 
+#include <algorithm>
 #include <cstring>
 #include <sstream>
 
@@ -417,7 +418,11 @@ bool Matrix4D::toAxisAngle(Vector3d& rclBase, Vector3d& rclDir, double& rfAngle,
     // For more details see also http://www.math.niu.edu/~rusin/known-math/97/rotations
 
     double fTrace = dMtrx4D[0][0] + dMtrx4D[1][1] + dMtrx4D[2][2];
-    double fCos = 0.5 * (fTrace - 1.0);
+    // The orthonormality check above accepts a slack of 0.01 per column, so the trace can come
+    // out as much as 3.03 and fCos slightly outside [-1,1]. acos() then returns NaN, and because
+    // every comparison against NaN is false the function falls through to the "angle is zero"
+    // branch and reports an identity rotation with a NaN angle.
+    double fCos = std::clamp(0.5 * (fTrace - 1.0), -1.0, 1.0);
     rfAngle = acos(fCos);  // in [0,PI]
 
     if (rfAngle > 0.0) {
