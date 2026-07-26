@@ -991,6 +991,12 @@ std::array<Matrix4D, 4> Matrix4D::decompose() const
         if (cross.IsNull()) {
             cross = dirs[prim_dir].Cross(Vector3d(0., 1., 0.));
         }
+        // The cross product of two unit vectors is only unit length when they are perpendicular;
+        // in general its length is sin(angle). Without normalising it here (as the branch above
+        // does) two of the three columns come out shorter than one and the "rotation" factor of
+        // the decomposition is not orthonormal at all -- which then feeds a bogus quaternion to
+        // Rotation::setValue(const Matrix4D&).
+        cross.Normalize();
         dirs[(prim_dir + 1) % 3] = cross;
         dirs[(prim_dir + 2) % 3] = dirs[prim_dir].Cross(cross);
     }
