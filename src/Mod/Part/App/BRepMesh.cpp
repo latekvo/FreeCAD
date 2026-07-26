@@ -23,6 +23,8 @@
 
 
 #include <algorithm>
+#include <cmath>
+#include <vector>
 #include <Precision.hxx>
 
 
@@ -121,55 +123,76 @@ private:
         duplicatedPoints = 0;
     }
 
+    // Index of the tolerance-sized grid cell a coordinate falls into.
+    long long cellIndex(double value) const
+    {
+        if (!std::isfinite(value)) {
+            return 0;
+        }
+        // Coordinates beyond anything a model can sensibly hold share the border cells; the
+        // exact comparison in sameWithinTolerance() still has the last word.
+        constexpr double limit = 4.0e18;
+        return static_cast<long long>(std::clamp(std::floor(value / tolerance), -limit, limit));
+    }
+
+    bool sameWithinTolerance(const Base::Vector3d& lhs, const Base::Vector3d& rhs) const
+    {
+        return std::fabs(lhs.x - rhs.x) < tolerance && std::fabs(lhs.y - rhs.y) < tolerance
+            && std::fabs(lhs.z - rhs.z) < tolerance;
+    }
+
+    // A point together with the grid cell it belongs to, used to order the points before the
+    // duplicates are grouped.
+    struct SortKey
+    {
+        long long x = 0;
+        long long y = 0;
+        long long z = 0;
+        std::size_t index = 0;
+    };
+
     void check()
     {
-        using VertexIterator = std::vector<Base::Vector3d>::const_iterator;
-
-        double tol3d = tolerance;
-        auto vertexLess = [tol3d](const VertexIterator& v1, const VertexIterator& v2) {
-            if (fabs(v1->x - v2->x) >= tol3d) {
-                return v1->x < v2->x;
-            }
-            if (fabs(v1->y - v2->y) >= tol3d) {
-                return v1->y < v2->y;
-            }
-            if (fabs(v1->z - v2->z) >= tol3d) {
-                return v1->z < v2->z;
-            }
-            return false;  // points are considered to be equal
-        };
-        auto vertexEqual = [&](const VertexIterator& v1, const VertexIterator& v2) {
-            if (vertexLess(v1, v2)) {
-                return false;
-            }
-            if (vertexLess(v2, v1)) {
-                return false;
-            }
-            return true;
-        };
-
-        std::vector<VertexIterator> vertices;
-        vertices.reserve(points.size());
-        for (auto it = points.cbegin(); it != points.cend(); ++it) {
-            vertices.push_back(it);
+        // Sorting by grid cell rather than by a tolerant "less than" on the coordinates. The
+        // latter is not a strict weak ordering: the equivalence it induces is not transitive, so
+        // with a tolerance of 1 the values 0.0 and 0.6 compare equal and 0.6 and 1.2 compare
+        // equal, yet 0.0 < 1.2. Passing such a predicate to std::sort is undefined behaviour, and
+        // it also parks unrelated points between genuine duplicates so that the adjacency scan
+        // below never merges them.
+        //
+        // Comparing the integer cell indices lexicographically is a proper ordering, it puts
+        // coincident points next to each other, and it is cheaper than the chain of fabs() the
+        // old comparator ran on every comparison.
+        std::vector<SortKey> order;
+        order.reserve(points.size());
+        for (std::size_t index = 0; index < points.size(); ++index) {
+            const Base::Vector3d& point = points[index];
+            order.push_back(
+                SortKey {cellIndex(point.x), cellIndex(point.y), cellIndex(point.z), index}
+            );
         }
 
-        std::sort(vertices.begin(), vertices.end(), vertexLess);
-
-        auto next = vertices.begin();
-        while (next != vertices.end()) {
-            next = std::adjacent_find(next, vertices.end(), vertexEqual);
-            if (next != vertices.end()) {
-                auto first = next;
-                std::size_t first_index = *first - points.begin();
-                ++next;
-                while (next != vertices.end() && vertexEqual(*first, *next)) {
-                    std::size_t next_index = *next - points.begin();
-                    mapPointIndex[next_index] = first_index;
-                    ++duplicatedPoints;
-                    ++next;
-                }
+        std::sort(order.begin(), order.end(), [](const SortKey& lhs, const SortKey& rhs) {
+            if (lhs.x != rhs.x) {
+                return lhs.x < rhs.x;
             }
+            if (lhs.y != rhs.y) {
+                return lhs.y < rhs.y;
+            }
+            return lhs.z < rhs.z;
+        });
+
+        std::size_t pos = 0;
+        while (pos < order.size()) {
+            const std::size_t first = order[pos].index;
+            std::size_t next = pos + 1;
+            while (next < order.size()
+                   && sameWithinTolerance(points[first], points[order[next].index])) {
+                mapPointIndex[order[next].index] = first;
+                ++duplicatedPoints;
+                ++next;
+            }
+            pos = next;
         }
     }
 
