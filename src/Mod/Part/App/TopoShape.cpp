@@ -671,12 +671,37 @@ gp_Trsf TopoShape::convert(const Base::Matrix4D& mtrx)
     return trsf;
 }
 
+namespace
+{
+// gp_Trsf::Form() only reports gp_Identity when the transform was explicitly constructed as such.
+// Anything that went through SetValues() -- which is how a Base::Matrix4D is converted -- is
+// flagged as a compound transform even when its values are exactly those of the identity.
+bool isIdentityTrsf(const gp_Trsf& trsf)
+{
+    if (trsf.Form() == gp_Identity) {
+        return true;
+    }
+    for (Standard_Integer row = 1; row <= 3; ++row) {
+        for (Standard_Integer col = 1; col <= 4; ++col) {
+            if (trsf.Value(row, col) != (row == col ? 1.0 : 0.0)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+}  // namespace
+
 void TopoShape::setTransform(const Base::Matrix4D& rclTrf)
 {
     gp_Trsf mov;
     convertTogpTrsf(rclTrf, mov);
-    TopLoc_Location loc(mov);
-    _Shape.Location(loc);
+    // Do not hand an identity transform to TopLoc_Location: it allocates a datum regardless and
+    // the resulting location does not report IsIdentity(). The location of a sub-shape is the
+    // composition of its own location with all of its parents', so such a placeholder makes every
+    // sub-shape's chain one link longer for nothing. Features push their shape through here on
+    // every recompute, so the chains would grow without bound along a feature history.
+    _Shape.Location(isIdentityTrsf(mov) ? TopLoc_Location() : TopLoc_Location(mov));
 }
 
 Base::Matrix4D TopoShape::getTransform() const
@@ -4588,9 +4613,13 @@ TopoShape& TopoShape::makeTransform(const TopoShape& shape, const gp_Trsf& trsf,
         // likely break badly if there is any scaling involved
         tmp._Shape = mkTrf.Shape().Moved(gp_Trsf());
     }
-    else {
+    else if (!isIdentityTrsf(trsf)) {
         tmp._Shape.Move(trsf);
     }
+    // An identity transform is a no-op, but Move() does not treat it as one: it composes
+    // TopLoc_Location(trsf) onto the existing location, and that location is not identity even
+    // for an identity transform. Every such call permanently deepens the location chain of every
+    // sub-shape.
     if (op || (shape.Tag && shape.Tag != Tag)) {
         _Shape = tmp._Shape;
         // tmp.initCache(1);
