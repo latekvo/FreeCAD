@@ -517,14 +517,10 @@ bool MeshFixDegeneratedFacets::Fixup()
 {
     MeshTopoAlgorithm cTopAlg(_rclMesh);
 
-    // Removing a facet erases it from the array, so every following facet slides down by one and
-    // the slot that was just processed now holds the next candidate. It therefore has to be
-    // visited again instead of being skipped.
-    //
-    // This used to be expressed as it.Set(uId - 1) followed by the loop's it.Next(). FacetIndex is
-    // unsigned, so removing the facet at index 0 wrapped that around to FACET_INDEX_MAX, which
-    // Set() rejects by parking the iterator at end() -- silently abandoning the repair of the
-    // whole rest of the mesh while still reporting success.
+    // Removing a facet slides the following ones down, so the slot just processed has to be
+    // revisited. Do not rewind with it.Set(index - 1): FacetIndex is unsigned, so removing the
+    // facet at index 0 wraps to FACET_INDEX_MAX, which Set() answers by parking the iterator at
+    // end() -- silently abandoning the rest of the mesh while still returning true.
     MeshFacetIterator it(_rclMesh);
     FacetIndex index = 0;
     while (it.Set(index)) {

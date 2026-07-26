@@ -255,9 +255,25 @@ bool MeshGrid::CheckPosition(
     unsigned long& rulZ
 ) const
 {
-    rulX = static_cast<unsigned long>((rclPoint.x - _fMinX) / _fGridLenX);
-    rulY = static_cast<unsigned long>((rclPoint.y - _fMinY) / _fGridLenY);
-    rulZ = static_cast<unsigned long>((rclPoint.z - _fMinZ) / _fGridLenZ);
+    // The offsets have to be rejected before they are converted, not after. Truncating a ratio
+    // in (-1, 0) towards zero yields 0, so a point up to one cell *below* the grid used to be
+    // reported as sitting inside cell 0 and the caller got that cell's contents instead of
+    // nothing. Ratios of -1 and beyond are worse still: converting a negative value that the
+    // destination type cannot represent is undefined, and the platforms disagree about it --
+    // x86-64 wraps around to something enormous (which the range check below happens to catch)
+    // while AArch64 saturates to zero (which it does not).
+    const float offsetX = (rclPoint.x - _fMinX) / _fGridLenX;
+    const float offsetY = (rclPoint.y - _fMinY) / _fGridLenY;
+    const float offsetZ = (rclPoint.z - _fMinZ) / _fGridLenZ;
+
+    if (!(offsetX >= 0.0F) || !(offsetY >= 0.0F) || !(offsetZ >= 0.0F)) {
+        // also catches NaN
+        return false;
+    }
+
+    rulX = static_cast<unsigned long>(offsetX);
+    rulY = static_cast<unsigned long>(offsetY);
+    rulZ = static_cast<unsigned long>(offsetZ);
 
     return ((rulX < _ulCtGridsX) && (rulY < _ulCtGridsY) && (rulZ < _ulCtGridsZ));
 }
